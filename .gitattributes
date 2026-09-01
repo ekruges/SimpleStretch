@@ -1,0 +1,12 @@
+* text=auto
+
+*.cs        text diff=csharp
+*.csproj    text
+*.manifest  text
+*.md        text
+*.yml       text
+*.config    text
+
+*.png       binary
+*.ico       binary
+*.exe       binary
