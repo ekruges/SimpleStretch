@@ -24,7 +24,10 @@ public sealed class MainForm : Form
     private bool _isOn;
     private int _selW = 1280, _selH = 960;
 
-    private DateTime _ignoreDisplayEventsUntil = DateTime.MinValue;
+    private const int MaxReasserts = 4;
+    private int _assertedW, _assertedH;
+    private int _reassertCount;
+    private DateTime _reassertCooldownUntil = DateTime.MinValue;
 
     private readonly ComboBox _monitor = new();
     private readonly RadioButton _modeRes = new();
@@ -602,7 +605,6 @@ public sealed class MainForm : Form
         if (d is null) return;
 
         _snapshot ??= DisplayService.Capture();
-        _ignoreDisplayEventsUntil = DateTime.UtcNow.AddSeconds(2);
 
         ApplyResult r = _modeBarsOnly.Checked
             ? DisplayService.ApplyScalingOnly(d.Key)
@@ -621,6 +623,7 @@ public sealed class MainForm : Form
         _settings.LastStretchOnly = _modeBarsOnly.Checked;
         _settings.Save();
 
+        MarkAsserted();
         LoadDisplays_Quiet();
         UpdateToggleVisual();
         UpdateStatus();
@@ -633,9 +636,19 @@ public sealed class MainForm : Form
         }
     }
 
+    private void MarkAsserted()
+    {
+        var live = Current is null ? null : DisplayService.Find(Current.Key);
+        _assertedW = live?.CurrentWidth ?? 0;
+        _assertedH = live?.CurrentHeight ?? 0;
+        _reassertCount = 0;
+        _reassertCooldownUntil = DateTime.MinValue;
+    }
+
     private void TurnOff()
     {
-        _ignoreDisplayEventsUntil = DateTime.UtcNow.AddSeconds(2);
+        _assertedW = _assertedH = 0;
+        _reassertCount = 0;
         SafeRestore();
         UpdateToggleVisual();
         LoadDisplays_Quiet();
@@ -691,15 +704,39 @@ public sealed class MainForm : Form
         if (_isOn)
         {
             _status.Text = _modeBarsOnly.Checked
-                ? $"ON - forcing full-screen scaling on {d.Name}. The game sets the resolution."
-                : $"ON - desktop is {d.CurrentText}, stretched across {d.NativeText}.";
+                ? $"ON - forcing full-screen scaling on {d.Name}. {PixelLoadText(d)}"
+                : $"ON - desktop is {d.CurrentText}, stretched across {d.NativeText}. {PixelLoadText(d)}";
         }
         else
         {
             _status.Text = _modeBarsOnly.Checked
-                ? $"Off - {d.Name} is at {d.CurrentText}."
-                : $"Off - will set {_selW} x {_selH} ({Presets.DescribeAspect(_selW, _selH)}) stretched across {d.NativeText}.";
+                ? $"Off - {d.Name} is at {d.CurrentText}. The game picks the resolution, so frame rate is unchanged."
+                : $"Off - will set {_selW} x {_selH} ({Presets.DescribeAspect(_selW, _selH)}) stretched across {d.NativeText}. {PredictedSavingText(d)}";
         }
+    }
+
+    private static int PercentFewer(long pixels, long nativePixels)
+    {
+        if (nativePixels <= 0) return 0;
+        return (int)Math.Round(100.0 - pixels * 100.0 / nativePixels);
+    }
+
+    private string PixelLoadText(DisplayInfo d)
+    {
+        long now = (long)d.CurrentWidth * d.CurrentHeight;
+        long native = (long)d.NativeWidth * d.NativeHeight;
+        int pct = PercentFewer(now, native);
+        if (now >= native || pct < 1) return "Rendering at full resolution, so no frame rate gain.";
+        return $"Rendering {pct}% fewer pixels than native.";
+    }
+
+    private string PredictedSavingText(DisplayInfo d)
+    {
+        long target = (long)_selW * _selH;
+        long native = (long)d.NativeWidth * d.NativeHeight;
+        int pct = PercentFewer(target, native);
+        if (target >= native || pct < 1) return "That is not fewer pixels, so expect no frame rate gain.";
+        return $"About {pct}% fewer pixels to render.";
     }
 
     private void AddGame()
@@ -758,7 +795,6 @@ public sealed class MainForm : Form
         if (d is null) return;
 
         _snapshot ??= DisplayService.Capture();
-        _ignoreDisplayEventsUntil = DateTime.UtcNow.AddSeconds(2);
 
         var r = p.StretchOnly
             ? DisplayService.ApplyScalingOnly(d.Key)
@@ -767,10 +803,12 @@ public sealed class MainForm : Form
         if (r.Ok)
         {
             _isOn = true;
+            MarkAsserted();
             UpdateToggleVisual();
             LoadDisplays_Quiet();
             UpdateStatus();
             _tray.ShowBalloonTip(2500, "SimpleStretch", $"{p.Label}: {p.ResolutionText}", ToolTipIcon.None);
+            if (Visible) Hide();
         }
     }
 
@@ -792,6 +830,35 @@ public sealed class MainForm : Form
         RegisterHotKey(Handle, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S);
     }
 
+    private void OnDisplayChangedWhileOn()
+    {
+        var d = Current;
+        if (d is null) return;
+
+        var live = DisplayService.Find(d.Key);
+        if (live is null) return;
+
+        if (live.CurrentWidth == _assertedW && live.CurrentHeight == _assertedH) return;
+
+        if (DateTime.UtcNow < _reassertCooldownUntil) return;
+
+        if (_reassertCount >= MaxReasserts)
+        {
+            _status.ForeColor = Theme.Danger;
+            _status.Text = "Something else keeps changing the display mode. Stopped re-applying the stretch.";
+            return;
+        }
+
+        _reassertCount++;
+        _reassertCooldownUntil = DateTime.UtcNow.AddSeconds(5);
+        DisplayService.ApplyScalingOnly(d.Key);
+
+        _assertedW = live.CurrentWidth;
+        _assertedH = live.CurrentHeight;
+        LoadDisplays_Quiet();
+        UpdateStatus();
+    }
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
@@ -806,17 +873,8 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (m.Msg == WM_DISPLAYCHANGE && _isOn && DateTime.UtcNow > _ignoreDisplayEventsUntil)
-        {
-            _ignoreDisplayEventsUntil = DateTime.UtcNow.AddSeconds(2);
-            var d = Current;
-            if (d is not null)
-            {
-                DisplayService.ApplyScalingOnly(d.Key);
-                LoadDisplays_Quiet();
-                UpdateStatus();
-            }
-        }
+        if (m.Msg == WM_DISPLAYCHANGE && _isOn)
+            OnDisplayChangedWhileOn();
 
         base.WndProc(ref m);
     }

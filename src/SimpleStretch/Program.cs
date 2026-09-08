@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using SimpleStretch.Display;
 using SimpleStretch.Native;
@@ -48,6 +49,15 @@ internal static class Program
         {
             PostMessage(HWND_BROADCAST, WM_SHOW_EXISTING, IntPtr.Zero, IntPtr.Zero);
             return 0;
+        }
+
+        try
+        {
+            using (var self = Process.GetCurrentProcess())
+                self.PriorityClass = ProcessPriorityClass.BelowNormal;
+        }
+        catch
+        {
         }
 
         try
@@ -104,10 +114,17 @@ internal static class Program
             var snapshot = DisplayService.Capture();
             try
             {
+                var before = DisplayService.GetDisplays().First(d => d.Key == target.Key);
                 var r = DisplayService.ApplyStretch(target.Key, w, h);
                 Console.WriteLine($"  apply  -> ok={r.Ok}  {r.Message}");
                 if (r.Ok)
                 {
+                    var live = DisplayService.GetDisplays().First(d => d.Key == target.Key);
+                    long livePx = (long)live.CurrentWidth * live.CurrentHeight;
+                    long nativePx = (long)live.NativeWidth * live.NativeHeight;
+                    Console.WriteLine($"  live   -> {live.CurrentText} @ {live.RefreshHz} Hz  (was {before.CurrentText} @ {before.RefreshHz} Hz)");
+                    Console.WriteLine($"  hz     -> {(Math.Abs(live.RefreshHz - before.RefreshHz) < 0.5 ? "PRESERVED" : "CHANGED - this alone would cost frames")}");
+                    Console.WriteLine($"  pixels -> {livePx:N0} vs {nativePx:N0} native  ({100.0 - livePx * 100.0 / nativePx:F1}% fewer)");
                     Thread.Sleep(seconds * 1000);
                 }
             }

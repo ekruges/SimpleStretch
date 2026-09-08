@@ -132,17 +132,29 @@ public static class DisplayService
         return list.OrderByDescending(d => d.IsPrimary).ToList();
     }
 
+    public static DisplayInfo? Find(DisplayKey key)
+    {
+        try
+        {
+            return GetDisplays().FirstOrDefault(d => d.Key == key);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static ApplyResult Push(PathInfo[] paths, ModeInfo[] modes, bool persist)
     {
         uint flags = DisplayApi.SDC_APPLY | DisplayApi.SDC_USE_SUPPLIED_DISPLAY_CONFIG;
         if (persist) flags |= DisplayApi.SDC_SAVE_TO_DATABASE;
 
         int rc = DisplayApi.SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags);
-        if (rc != DisplayApi.ERROR_SUCCESS)
-            rc = DisplayApi.SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags | DisplayApi.SDC_ALLOW_CHANGES);
+        if (rc == DisplayApi.ERROR_SUCCESS) return ApplyResult.Success("strict");
 
+        rc = DisplayApi.SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags | DisplayApi.SDC_ALLOW_CHANGES);
         return rc == DisplayApi.ERROR_SUCCESS
-            ? ApplyResult.Success()
+            ? ApplyResult.Success("relaxed")
             : ApplyResult.Fail($"SetDisplayConfig failed ({rc})");
     }
 
