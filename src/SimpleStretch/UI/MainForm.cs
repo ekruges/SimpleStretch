@@ -101,6 +101,17 @@ public sealed class MainForm : Form
         refresh.Click += (_, _) => LoadDisplays();
         Controls.Add(refresh);
 
+        var test = Theme.FlatButton("Test my setup");
+        if (!_settings.SetupVerified)
+        {
+            test.BackColor = Theme.AccentDim;
+            test.ForeColor = Color.White;
+            test.FlatAppearance.BorderColor = Theme.Accent;
+        }
+        test.SetBounds(560, 174, 136, 30);
+        test.Click += (_, _) => RunSetupTest();
+        Controls.Add(test);
+
         var lblMode = Theme.Lbl("MODE", Theme.H2, Theme.Muted);
         lblMode.Location = new Point(24, 152);
         Controls.Add(lblMode);
@@ -608,7 +619,7 @@ public sealed class MainForm : Form
 
         ApplyResult r = _modeBarsOnly.Checked
             ? DisplayService.ApplyScalingOnly(d.Key)
-            : DisplayService.ApplyStretch(d.Key, _selW, _selH);
+            : DisplayService.ApplyStretch(d.Key, _selW, _selH, SavedMethod);
 
         if (!r.Ok)
         {
@@ -633,6 +644,104 @@ public sealed class MainForm : Form
             using var dlg = new ConfirmDialog($"{_selW} x {_selH} stretched to fill {d.NativeText} on {d.Name}.");
             if (dlg.ShowDialog(this) != DialogResult.OK)
                 TurnOff();
+        }
+    }
+
+    private ScalingMethod SavedMethod =>
+        _settings.ScalingMethod == 1 ? ScalingMethod.Display : ScalingMethod.Gpu;
+
+    private static Rectangle ScreenFor(int width, int height)
+    {
+        foreach (var sc in Screen.AllScreens)
+            if (sc.Bounds.Width == width && sc.Bounds.Height == height)
+                return sc.Bounds;
+        return Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, width, height);
+    }
+
+    private StretchTestAnswer AskWithMethod(DisplayInfo d, int w, int h, ScalingMethod method)
+    {
+        var applied = DisplayService.ApplyStretch(d.Key, w, h, method);
+        if (!applied.Ok)
+        {
+            _status.ForeColor = Theme.Danger;
+            _status.Text = applied.Message;
+            return StretchTestAnswer.Unanswered;
+        }
+
+        Application.DoEvents();
+        Thread.Sleep(900);
+
+        using var dlg = new StretchTestDialog(ScreenFor(w, h));
+        dlg.ShowDialog(this);
+        return dlg.Answer;
+    }
+
+    private void RunSetupTest()
+    {
+        var d = Current;
+        if (d is null) return;
+
+        int w = Math.Min(_selW, d.NativeWidth);
+        int h = Math.Min(_selH, d.NativeHeight);
+        if (w >= d.NativeWidth && h >= d.NativeHeight)
+        {
+            MessageBox.Show(this, "Pick a resolution smaller than the monitor first, then run the test.",
+                            "SimpleStretch", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        bool wasOn = _isOn;
+        var snapshot = _snapshot ?? DisplayService.Capture();
+
+        try
+        {
+            var answer = AskWithMethod(d, w, h, ScalingMethod.Gpu);
+
+            if (answer == StretchTestAnswer.Stretched)
+            {
+                Save(0, "Stretching works on this PC using GPU scaling.");
+                return;
+            }
+
+            if (answer == StretchTestAnswer.Unanswered) return;
+
+            var second = AskWithMethod(d, w, h, ScalingMethod.Display);
+
+            if (second == StretchTestAnswer.Stretched)
+            {
+                Save(1, "Your GPU driver ignored the first method. Switched to monitor scaling, which works.");
+                return;
+            }
+
+            if (second == StretchTestAnswer.NotStretched)
+            {
+                _settings.SetupVerified = false;
+                _settings.Save();
+                string gap = Environment.NewLine + Environment.NewLine;
+                MessageBox.Show(this,
+                    "Neither scaling method stretched the image on this PC." + gap +
+                    "Your monitor is most likely doing the scaling and is set to keep the aspect ratio. " +
+                    "Open the monitor's own on-screen menu and set its image or aspect setting to Full or Stretch." + gap +
+                    $"This display is driven by {d.Gpu}.",
+                    "SimpleStretch", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            DisplayService.Restore(snapshot);
+            if (_snapshot is null) _isOn = false;
+            _isOn = wasOn && _isOn;
+            LoadDisplays_Quiet();
+            UpdateToggleVisual();
+            UpdateStatus();
+        }
+
+        void Save(int method, string message)
+        {
+            _settings.ScalingMethod = method;
+            _settings.SetupVerified = true;
+            _settings.Save();
+            MessageBox.Show(this, message, "SimpleStretch", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 
@@ -798,7 +907,7 @@ public sealed class MainForm : Form
 
         var r = p.StretchOnly
             ? DisplayService.ApplyScalingOnly(d.Key)
-            : DisplayService.ApplyStretch(d.Key, p.Width, p.Height);
+            : DisplayService.ApplyStretch(d.Key, p.Width, p.Height, SavedMethod);
 
         if (r.Ok)
         {

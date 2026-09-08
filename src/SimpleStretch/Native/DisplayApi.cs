@@ -15,6 +15,7 @@ internal static class DisplayApi
     public const uint DISPLAYCONFIG_PATH_MODE_IDX_INVALID = 0xFFFFFFFF;
 
     public const uint DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const uint DEVICE_INFO_GET_ADAPTER_NAME = 4;
     public const uint DEVICE_INFO_GET_TARGET_PREFERRED_MODE = 6;
 
     public const int ERROR_SUCCESS = 0;
@@ -40,6 +41,9 @@ internal static class DisplayApi
 
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref TargetPreferredMode preferredMode);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref AdapterName adapterName);
 }
 
 public enum Scaling : uint
@@ -177,4 +181,11 @@ internal struct TargetPreferredMode
     public uint Width;
     public uint Height;
     public VideoSignalInfo TargetMode;
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+internal struct AdapterName
+{
+    public DeviceInfoHeader Header;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string AdapterDevicePath;
 }

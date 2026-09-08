@@ -16,7 +16,8 @@ public sealed record DisplayInfo(
     int CurrentWidth,
     int CurrentHeight,
     double RefreshHz,
-    bool IsPrimary)
+    bool IsPrimary,
+    string Gpu)
 {
     public string NativeText => $"{NativeWidth}x{NativeHeight}";
     public string CurrentText => $"{CurrentWidth}x{CurrentHeight}";
@@ -29,6 +30,12 @@ public sealed class DisplaySnapshot
     internal ModeInfo[] Modes = Array.Empty<ModeInfo>();
     public DateTime TakenAt { get; init; } = DateTime.Now;
     public bool IsEmpty => Paths.Length == 0;
+}
+
+public enum ScalingMethod
+{
+    Gpu,
+    Display,
 }
 
 public sealed record ApplyResult(bool Ok, string Message)
@@ -73,6 +80,34 @@ public static class DisplayService
         for (int i = 0; i < paths.Length; i++)
             if (KeyOf(paths[i]) == key) return i;
         return -1;
+    }
+
+    private static string GpuOf(in PathInfo p)
+    {
+        var req = new AdapterName();
+        req.Header.Type = DisplayApi.DEVICE_INFO_GET_ADAPTER_NAME;
+        req.Header.Size = (uint)Marshal.SizeOf<AdapterName>();
+        req.Header.AdapterId = p.TargetInfo.AdapterId;
+        req.Header.Id = p.TargetInfo.Id;
+        if (DisplayApi.DisplayConfigGetDeviceInfo(ref req) != DisplayApi.ERROR_SUCCESS)
+            return "unknown";
+
+        string path = req.AdapterDevicePath ?? "";
+        int i = path.IndexOf("VEN_", StringComparison.OrdinalIgnoreCase);
+        string vendor = "unknown vendor";
+        if (i >= 0 && path.Length >= i + 8)
+        {
+            vendor = path.Substring(i + 4, 4).ToUpperInvariant() switch
+            {
+                "10DE" => "NVIDIA",
+                "1002" or "1022" => "AMD",
+                "8086" => "Intel",
+                "1414" => "Microsoft virtual",
+                "5143" => "Qualcomm",
+                _ => "vendor " + path.Substring(i + 4, 4),
+            };
+        }
+        return vendor;
     }
 
     private static string FriendlyName(in PathInfo p)
@@ -123,10 +158,14 @@ public static class DisplayService
             }
 
             var (natW, natH) = PreferredMode(p, sigW, sigH);
+
+            uint rotation = p.TargetInfo.Rotation;
+            if (rotation == 2 || rotation == 4) (natW, natH) = (natH, natW);
+
             bool primary = src.Position.X == 0 && src.Position.Y == 0;
 
             list.Add(new DisplayInfo(KeyOf(p), FriendlyName(p), natW, natH, curW, curH,
-                                     Math.Round(p.TargetInfo.RefreshRate.AsHz, 2), primary));
+                                     Math.Round(p.TargetInfo.RefreshRate.AsHz, 2), primary, GpuOf(p)));
         }
 
         return list.OrderByDescending(d => d.IsPrimary).ToList();
@@ -159,6 +198,9 @@ public static class DisplayService
     }
 
     public static ApplyResult ApplyStretch(DisplayKey key, int width, int height, Scaling scaling = Scaling.Stretched)
+        => ApplyStretch(key, width, height, ScalingMethod.Gpu, scaling);
+
+    public static ApplyResult ApplyStretch(DisplayKey key, int width, int height, ScalingMethod method, Scaling scaling = Scaling.Stretched)
     {
         if (width < 320 || height < 240) return ApplyResult.Fail("Resolution is too small.");
         if (width > 16384 || height > 16384) return ApplyResult.Fail("Resolution is too large.");
@@ -174,6 +216,12 @@ public static class DisplayService
         modes[smi].SourceMode.Width = (uint)width;
         modes[smi].SourceMode.Height = (uint)height;
         paths[idx].TargetInfo.Scaling = (uint)scaling;
+
+        if (method == ScalingMethod.Display)
+        {
+            paths[idx].TargetInfo.ModeInfoIdx = DisplayApi.DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+            paths[idx].TargetInfo.Scaling = (uint)Scaling.Preferred;
+        }
 
         var pushed = Push(paths, modes, persist: false);
         if (!pushed.Ok) return pushed;

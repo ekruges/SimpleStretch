@@ -45,6 +45,10 @@ public sealed class AppSettings
 
     public bool TrayHintShown { get; set; }
 
+    public int ScalingMethod { get; set; }
+
+    public bool SetupVerified { get; set; }
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,

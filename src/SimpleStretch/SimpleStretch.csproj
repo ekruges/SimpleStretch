@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SimpleStretch</AssemblyName>
     <RootNamespace>SimpleStretch</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>SimpleStretch</Product>
     <Description>Stretched resolution for any game, without touching driver control panels.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -25,3 +25,4 @@
   </ItemGroup>
 
 </Project>
+

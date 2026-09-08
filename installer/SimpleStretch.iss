@@ -1,5 +1,5 @@
-#define AppName        "SimpleStretch"
-#define AppVersion     "1.0.1"
+﻿#define AppName        "SimpleStretch"
+#define AppVersion     "1.0.2"
 #define AppPublisher   "Ezra Kruger"
 #define AppExe         "SimpleStretch.exe"
 #define AppUrl         "https://github.com/ekruges/SimpleStretch"
@@ -76,3 +76,4 @@ begin
     end;
   end;
 end;
+

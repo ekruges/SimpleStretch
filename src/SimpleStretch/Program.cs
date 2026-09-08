@@ -99,6 +99,7 @@ internal static class Program
             Console.WriteLine($"    native    : {d.NativeText}");
             Console.WriteLine($"    current   : {d.CurrentText} @ {d.RefreshHz} Hz");
             Console.WriteLine($"    stretched : {d.IsStretchedNow}");
+            Console.WriteLine($"    driven by : {d.Gpu}");
         }
 
         if (args.Length >= 4 && args[1].Equals("apply", StringComparison.OrdinalIgnoreCase))

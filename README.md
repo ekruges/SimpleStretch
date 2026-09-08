@@ -6,6 +6,11 @@ SimpleStretch runs your game at a stretched resolution, 4:3 blown up to fill a 1
 
 [**SimpleStretch-Setup.exe**](../../releases/latest) — Windows 10/11, 64-bit. No admin needed.
 
+It drives the Windows display API rather than a vendor driver SDK, so nothing about it is
+NVIDIA-specific and integrated graphics are fine. If the picture does not stretch on your PC, click
+**Test my setup** in the app: it shows you a circle, and depending on what you see it either
+switches to a scaling method that works or tells you the one setting to change.
+
 ![SimpleStretch](docs/screenshot.png)
 
 ## Build

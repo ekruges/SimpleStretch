@@ -40,6 +40,14 @@ jobs:
           -p:PublishSingleFile=true
           -o out/framework
 
+      - name: Publish (ARM64 portable)
+        run: >
+          dotnet publish src/SimpleStretch -c Release -r win-arm64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o out/arm64
+
       - name: Build installer
         shell: pwsh
         run: |
@@ -55,6 +63,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item out/self-contained/SimpleStretch.exe dist/SimpleStretch.exe
           Copy-Item out/framework/SimpleStretch.exe dist/SimpleStretch-framework.exe
+          Copy-Item out/arm64/SimpleStretch.exe dist/SimpleStretch-arm64.exe
           Get-ChildItem dist | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
